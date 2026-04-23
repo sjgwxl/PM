@@ -31,9 +31,12 @@ const props = defineProps({
 const statusMap = {
   project: {
     planning: { text: '规划中', type: 'info' },
+    executing: { text: '执行中', type: 'primary' },
+    monitoring: { text: '监控中', type: 'warning' },
+    completed: { text: '已完成', type: 'success' },
+    archived: { text: '已归档', type: 'info' },
     in_progress: { text: '进行中', type: 'primary' },
     on_hold: { text: '已暂停', type: 'warning' },
-    completed: { text: '已完成', type: 'success' },
     cancelled: { text: '已取消', type: 'danger' }
   },
   task: {

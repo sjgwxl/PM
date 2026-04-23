@@ -549,6 +549,23 @@ function registerProjectHandlers() {
       throw new Error('项目不存在');
     }
 
+    // 权限检查：非管理员只能查看自己参与的项目
+    const currentUserId = data._userId;
+    if (currentUserId) {
+      const currentUser = getById(db, 'users', currentUserId);
+      if (currentUser && currentUser.role !== 'admin') {
+        const isMember = project.created_by === currentUserId
+          || project.manager_id === currentUserId
+          || (project.team_members && (
+            project.team_members.includes(currentUserId)
+            || project.team_members.includes(`"${currentUserId}"`)
+          ));
+        if (!isMember) {
+          throw new Error('无权访问该项目');
+        }
+      }
+    }
+
     // 解析 team_members JSON
     if (project.team_members) {
       try {
@@ -575,30 +592,67 @@ function registerProjectHandlers() {
     const conditions = [];
     const params = [];
 
+    // 权限过滤：非管理员只能看到自己参与的项目
+    const currentUserId = data._userId;
+    if (currentUserId) {
+      const currentUser = getById(db, 'users', currentUserId);
+      if (currentUser && currentUser.role !== 'admin') {
+        conditions.push(`(
+          p.created_by = ? OR p.manager_id = ?
+          OR p.team_members LIKE ? OR p.team_members LIKE ? OR p.team_members LIKE ?
+        )`);
+        params.push(currentUserId, currentUserId,
+          `%"${currentUserId}"%`, `"${currentUserId}",%`, `%,${currentUserId}"%`);
+      }
+    }
+
     if (data.type) {
-      conditions.push('type = ?');
+      conditions.push('p.type = ?');
       params.push(data.type);
     }
 
     if (data.status) {
-      conditions.push('status = ?');
+      conditions.push('p.status = ?');
       params.push(data.status);
     }
 
     if (data.keyword) {
-      conditions.push('(name LIKE ? OR code LIKE ? OR description LIKE ?)');
+      conditions.push('(p.name LIKE ? OR p.code LIKE ? OR p.description LIKE ?)');
       params.push(`%${data.keyword}%`, `%${data.keyword}%`, `%${data.keyword}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-    const total = dbGet(db, `SELECT COUNT(*) as count FROM projects ${whereClause}`, params).count;
+    const total = dbGet(db, `SELECT COUNT(*) as count FROM projects p ${whereClause}`, params).count;
 
     const page = Math.max(1, parseInt(data._page, 10) || 1);
     const limit = Math.max(1, Math.min(100, parseInt(data._limit, 10) || 20));
     const offset = (page - 1) * limit;
 
-    const list = dbAll(db, `SELECT * FROM projects ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+    const list = dbAll(db, `SELECT p.* FROM projects p ${whereClause} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+
+    // 批量计算每个项目的任务进度统计
+    if (list.length > 0) {
+      const projectIds = list.map(p => p.id);
+      const placeholders = projectIds.map(() => '?').join(',');
+      const stats = dbAll(db, `
+        SELECT project_id,
+          COUNT(*) as total,
+          SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) as completed,
+          SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress
+        FROM tasks
+        WHERE project_id IN (${placeholders})
+        GROUP BY project_id
+      `, projectIds);
+
+      const statsMap = {};
+      for (const s of stats) {
+        statsMap[s.project_id] = { total: s.total, completed: s.completed, in_progress: s.in_progress };
+      }
+      for (const p of list) {
+        p.task_stats = statsMap[p.id] || { total: 0, completed: 0, in_progress: 0 };
+      }
+    }
 
     return { list, total, page, limit, totalPages: Math.ceil(total / limit) };
   }));
@@ -863,7 +917,14 @@ function registerTaskHandlers() {
     const limit = Math.max(1, Math.min(100, parseInt(data._limit, 10) || 20));
     const offset = (page - 1) * limit;
 
-    const list = dbAll(db, `SELECT * FROM tasks ${whereClause} ORDER BY sort_order ASC, created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+    const fromClause = `FROM tasks t LEFT JOIN users u ON t.assignee_id = u.id`;
+    const list = dbAll(db, `
+      SELECT t.*, u.display_name as assignee_name, u.username as assignee
+      ${fromClause}
+      ${whereClause}
+      ORDER BY t.sort_order ASC, t.created_at DESC
+      LIMIT ? OFFSET ?
+    `, [...params, limit, offset]);
 
     return { list, total, page, limit, totalPages: Math.ceil(total / limit) };
   }));
@@ -1180,6 +1241,29 @@ function registerDocumentHandlers() {
       fileName = path.basename(filePath);
     }
 
+    // 自动提取文件大小
+    if (!fileSize) {
+      try {
+        const stat = fs.statSync(filePath);
+        fileSize = stat.size;
+      } catch (e) { /* ignore */ }
+    }
+
+    // 自动识别文件类型
+    if (!fileType) {
+      const ext = filePath.split('.').pop()?.toLowerCase() || '';
+      const typeMap = {
+        pdf: 'PDF', doc: 'Word', docx: 'Word', xls: 'Excel', xlsx: 'Excel',
+        ppt: 'PPT', pptx: 'PPT', txt: '文本', md: 'Markdown',
+        jpg: '图片', jpeg: '图片', png: '图片', gif: '图片', svg: '图片', bmp: '图片', webp: '图片',
+        zip: '压缩包', rar: '压缩包', '7z': '压缩包', tar: '压缩包', gz: '压缩包',
+        mp4: '视频', avi: '视频', mov: '视频', wmv: '视频', mkv: '视频',
+        mp3: '音频', wav: '音频', flac: '音频', aac: '音频',
+        json: 'JSON', csv: 'CSV', xml: 'XML', html: 'HTML',
+      };
+      fileType = typeMap[ext] || ext.toUpperCase() || '其他';
+    }
+
     const id = createRecord(db, 'documents', {
       project_id: projectId,
       title,
@@ -1225,7 +1309,13 @@ function registerDocumentHandlers() {
     const limit = Math.max(1, Math.min(100, parseInt(data._limit, 10) || 20));
     const offset = (page - 1) * limit;
 
-    const list = dbAll(db, `SELECT * FROM documents ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+    const list = dbAll(db, `
+      SELECT d.*, u.display_name as uploader_name, u.username as uploader_username
+      FROM documents d
+      LEFT JOIN users u ON d.uploaded_by = u.id
+      ${whereClause}
+      ORDER BY d.created_at DESC LIMIT ? OFFSET ?
+    `, [...params, limit, offset]);
 
     return { list, total, page, limit, totalPages: Math.ceil(total / limit) };
   }));
@@ -1461,7 +1551,6 @@ function registerRiskHandlers() {
       project_id: projectId,
       title,
       category: category || 'other',
-      description: description || null,
       risk_level: riskLevel,
       likelihood: likelihoodMap[Number(probability)] || 'possible',
       impact: impactMap[Number(impact)] || 'moderate',

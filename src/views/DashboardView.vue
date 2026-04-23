@@ -141,7 +141,7 @@ const recentActivities = ref([])
 // 状态配置
 const statusConfig = {
   planning: { label: '规划中', tagType: 'info', color: '#909399' },
-  in_progress: { label: '执行中', tagType: 'primary', color: '#409EFF' },
+  executing: { label: '执行中', tagType: 'primary', color: '#409EFF' },
   monitoring: { label: '监控中', tagType: 'warning', color: '#E6A23C' },
   completed: { label: '已完成', tagType: 'success', color: '#67C23A' },
   archived: { label: '已归档', tagType: '', color: '#C0C4CC' }
@@ -249,7 +249,7 @@ async function loadRecentActivities() {
     recentActivities.value = logs.slice(0, 10).map(log => ({
       time: formatDate(log.created_at || log.time),
       content: log.content || log.action || log.message || '-',
-      user: log.username || log.user || '-'
+      user: log.display_name || log.username || log.user || '-'
     }))
   } catch (error) {
     console.error('获取最近活动失败:', error)

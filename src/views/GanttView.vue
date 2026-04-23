@@ -84,7 +84,7 @@
               </div>
             </template>
             <!-- 任务条 -->
-            <template v-else-if="item.start_date && item.end_date">
+            <template v-else-if="(item.start_date || item.startDate) && (item.due_date || item.end_date)">
               <div
                 class="task-bar-wrapper"
                 :style="getTaskBarStyle(item)"
@@ -129,7 +129,13 @@ import { useRoute } from 'vue-router'
 import { Location, ArrowRight } from '@element-plus/icons-vue'
 
 const route = useRoute()
-const projectId = computed(() => route.params.id)
+const props = defineProps({
+  projectId: {
+    type: String,
+    default: ''
+  }
+})
+const projectId = computed(() => props.projectId || route.params.id)
 
 // 页面状态
 const loading = ref(false)
@@ -171,8 +177,9 @@ const dateRange = computed(() => {
       const d = new Date(task.start_date)
       if (!minDate || d < minDate) minDate = d
     }
-    if (task.end_date) {
-      const d = new Date(task.end_date)
+    const taskEnd = task.due_date || task.end_date
+    if (taskEnd) {
+      const d = new Date(taskEnd)
       if (!maxDate || d > maxDate) maxDate = d
     }
   })
@@ -333,8 +340,15 @@ const ganttRows = computed(() => {
 // 获取任务条样式
 function getTaskBarStyle(task) {
   const { start } = dateRange.value
-  const startDate = new Date(task.start_date)
-  const endDate = new Date(task.end_date)
+  const taskStart = task.start_date || task.startDate
+  const taskEnd = task.due_date || task.end_date || taskStart
+
+  if (!taskStart || !taskEnd) {
+    return { left: '0px', width: '0px', display: 'none' }
+  }
+
+  const startDate = new Date(taskStart)
+  const endDate = new Date(taskEnd)
 
   let leftOffset = 0
   let barWidth = 0
@@ -395,8 +409,9 @@ function getMilestoneStyle(item) {
 
 // 判断是否逾期
 function isOverdue(task) {
-  if (!task.end_date || task.status === 'done') return false
-  return new Date(task.end_date) < new Date(new Date().toDateString())
+  const dueDate = task.due_date || task.end_date
+  if (!dueDate || task.status === 'done') return false
+  return new Date(dueDate) < new Date(new Date().toDateString())
 }
 
 // 日期格式化
@@ -429,7 +444,8 @@ async function loadGanttData() {
       window.api.tasks.getGanttData({ projectId: projectId.value }),
       window.api.milestones.list({ projectId: projectId.value })
     ])
-    ganttTasks.value = Array.isArray(taskResult) ? taskResult : []
+    // getGanttData 返回 { tasks, milestones } 对象
+    ganttTasks.value = Array.isArray(taskResult?.tasks) ? taskResult.tasks : (Array.isArray(taskResult) ? taskResult : [])
     milestones.value = Array.isArray(milestoneResult) ? milestoneResult : []
   } catch (error) {
     console.error('获取甘特图数据失败:', error)
@@ -440,20 +456,14 @@ async function loadGanttData() {
   }
 }
 
-// 监听 projectId 变化
+// 监听 projectId 变化，自动加载数据
 watch(projectId, (newId) => {
-  if (newId) {
-    loadGanttData()
+  if (newId && newId !== 'undefined' && newId !== 'null') {
+    loadGanttData().then(() => {
+      nextTick(scrollToToday)
+    })
   }
-})
-
-onMounted(async () => {
-  if (projectId.value === 'undefined' || projectId.value === 'null') return
-  await loadGanttData()
-  // 自动滚动到今天
-  await nextTick()
-  scrollToToday()
-})
+}, { immediate: true })
 </script>
 
 <style scoped>

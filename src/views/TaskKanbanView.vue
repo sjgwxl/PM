@@ -17,7 +17,7 @@
           <el-option
             v-for="user in userList"
             :key="user.id"
-            :label="user.username || user.name"
+            :label="user.display_name || user.username"
             :value="user.id"
           />
         </el-select>
@@ -208,7 +208,7 @@
             <el-option
               v-for="user in userList"
               :key="user.id"
-              :label="user.username || user.name"
+              :label="user.display_name || user.username"
               :value="user.id"
             />
           </el-select>
@@ -336,9 +336,9 @@
             <div v-for="comment in comments" :key="comment.id" class="comment-item">
               <div class="comment-header">
                 <el-avatar :size="28" class="comment-avatar">
-                  {{ (comment.username || comment.user_name || '?').charAt(0) }}
+                  {{ (comment.user_name || comment.username || '?').charAt(0) }}
                 </el-avatar>
-                <span class="comment-user">{{ comment.username || comment.user_name }}</span>
+                <span class="comment-user">{{ comment.user_name || comment.username }}</span>
                 <span class="comment-time">{{ comment.created_at }}</span>
               </div>
               <div class="comment-content">{{ comment.content }}</div>
@@ -387,7 +387,7 @@
         </el-form-item>
         <el-form-item label="负责人">
           <el-select v-model="editForm.assignee_id" placeholder="选择负责人" clearable style="width: 100%">
-            <el-option v-for="u in users" :key="u.id" :label="u.display_name || u.username" :value="u.id" />
+            <el-option v-for="user in userList" :key="user.id" :label="user.display_name || user.username" :value="user.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="优先级">
@@ -586,14 +586,28 @@ async function loadTasks() {
   }
 }
 
+const stakeholderList = ref([])
+
 // 加载用户列表
 async function loadUsers() {
   try {
     const result = await window.api.auth.getUserList({})
-    userList.value = result?.list || []
+    // 排除管理员，管理员不参与项目任务分配
+    userList.value = (result?.list || []).filter(u => u.role !== 'admin')
   } catch (error) {
     console.error('获取用户列表失败:', error)
     userList.value = []
+  }
+}
+
+async function loadStakeholders() {
+  if (!projectId.value) return
+  try {
+    const result = await window.api.stakeholders.list({ projectId: projectId.value })
+    stakeholderList.value = Array.isArray(result) ? result : (result?.list || [])
+  } catch (error) {
+    console.error('获取干系人列表失败:', error)
+    stakeholderList.value = []
   }
 }
 
@@ -829,7 +843,7 @@ watch(projectId, (newId) => {
 onMounted(async () => {
   // 仅在 projectId 是无效字面量字符串时跳过（全局模式下 projectId 为 undefined 是正常的）
   if (projectId.value === 'undefined' || projectId.value === 'null') return
-  await Promise.all([loadTasks(), loadUsers()])
+  await Promise.all([loadTasks(), loadUsers(), loadStakeholders()])
 })
 </script>
 

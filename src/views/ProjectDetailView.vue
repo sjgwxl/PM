@@ -77,6 +77,7 @@
             <el-descriptions-item label="开始日期">{{ project.start_date || '-' }}</el-descriptions-item>
             <el-descriptions-item label="结束日期">{{ project.end_date || '-' }}</el-descriptions-item>
             <el-descriptions-item label="客户名称">{{ project.client || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="项目负责人">{{ project.manager?.display_name || project.manager?.username || '-' }}</el-descriptions-item>
             <el-descriptions-item label="预算">
               {{ project.budget ? `¥${Number(project.budget).toLocaleString()}` : '-' }}
             </el-descriptions-item>
@@ -114,6 +115,11 @@
             <el-form-item label="客户名称" prop="client">
               <el-input v-model="editForm.client" placeholder="请输入客户名称" />
             </el-form-item>
+            <el-form-item label="项目负责人" prop="manager_id">
+              <el-select v-model="editForm.manager_id" placeholder="请选择项目负责人" clearable style="width: 100%">
+                <el-option v-for="user in pmUserList" :key="user.id" :label="user.display_name || user.username" :value="user.id" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="优先级" prop="priority">
               <el-select v-model="editForm.priority" placeholder="请选择优先级" style="width: 100%">
                 <el-option label="低" value="low" />
@@ -131,6 +137,11 @@
             <el-form-item label="预算" prop="budget">
               <el-input-number v-model="editForm.budget" :min="0" :precision="2" :step="10000" style="width: 100%" />
             </el-form-item>
+            <el-form-item label="团队成员">
+              <el-select v-model="editForm.team_members" multiple placeholder="选择团队成员" style="width: 100%">
+                <el-option v-for="user in pmUserList" :key="user.id" :label="user.display_name || user.username" :value="user.id" />
+              </el-select>
+            </el-form-item>
           </el-form>
         </el-card>
       </el-tab-pane>
@@ -145,7 +156,7 @@
       <!-- 进度管理 -->
       <el-tab-pane label="进度管理" name="gantt">
         <el-card shadow="never" class="tab-card">
-          <GanttView v-if="projectId" />
+          <GanttView v-if="activeTab === 'gantt' && projectId" :key="activeTab" :project-id="projectId" />
         </el-card>
       </el-tab-pane>
 
@@ -159,13 +170,26 @@
             </div>
           </template>
           <el-table :data="documents" stripe style="width: 100%">
-            <el-table-column prop="name" label="文档名称" min-width="200" />
-            <el-table-column prop="type" label="类型" width="120" />
-            <el-table-column prop="size" label="大小" width="120" />
-            <el-table-column prop="uploaded_by" label="上传人" width="120" />
-            <el-table-column prop="created_at" label="上传时间" width="180" />
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column prop="title" label="文档名称" min-width="200" show-overflow-tooltip />
+            <el-table-column label="类型" width="100">
               <template #default="{ row }">
+                <el-tag size="small" effect="plain">{{ formatFileType(row.file_type || row.file_name) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="大小" width="100">
+              <template #default="{ row }">
+                {{ formatFileSize(row.file_size) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="上传人" width="120">
+              <template #default="{ row }">
+                {{ row.uploader_name || row.uploader_username || row.uploaded_by || '-' }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="created_at" label="上传时间" width="180" />
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button type="primary" text size="small" @click="handleOpenDocument(row)">打开</el-button>
                 <el-button type="danger" text size="small" @click="handleDeleteDocument(row)">删除</el-button>
               </template>
             </el-table-column>
@@ -180,7 +204,7 @@
           <template #header>
             <div class="tab-card-header">
               <span>项目干系人</span>
-              <el-button type="primary" :icon="Plus" @click="showStakeholderDialog = true">新增干系人</el-button>
+              <el-button type="primary" :icon="Plus" @click="editingStakeholderId = null; showStakeholderDialog = true">新增干系人</el-button>
             </div>
           </template>
           <el-table :data="stakeholders" stripe style="width: 100%">
@@ -190,8 +214,9 @@
             <el-table-column prop="email" label="邮箱" min-width="200" />
             <el-table-column prop="influence" label="影响力" width="100" />
             <el-table-column prop="interest" label="关注度" width="100" />
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column label="操作" width="150" fixed="right">
               <template #default="{ row }">
+                <el-button type="primary" text size="small" @click="handleEditStakeholder(row)">编辑</el-button>
                 <el-button type="danger" text size="small" @click="handleDeleteStakeholder(row)">删除</el-button>
               </template>
             </el-table-column>
@@ -363,10 +388,10 @@
       </template>
     </el-dialog>
 
-    <!-- 新增干系人对话框 -->
+    <!-- 新增/编辑干系人对话框 -->
     <el-dialog
       v-model="showStakeholderDialog"
-      title="新增干系人"
+      :title="editingStakeholderId ? '编辑干系人' : '新增干系人'"
       width="480px"
       :close-on-click-modal="false"
       destroy-on-close
@@ -412,7 +437,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showStakeholderDialog = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleCreateStakeholder">确定</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSaveStakeholder">确定</el-button>
       </template>
     </el-dialog>
 
@@ -551,10 +576,12 @@ const editForm = reactive({
   type: '',
   description: '',
   client: '',
+  manager_id: '',
   priority: 'medium',
   start_date: '',
   end_date: '',
-  budget: 0
+  budget: 0,
+  team_members: []
 })
 
 // 编辑对话框
@@ -579,12 +606,14 @@ const editRules = {
 // 子模块数据
 const documents = ref([])
 const stakeholders = ref([])
+const pmUserList = ref([]) // 项目负责人候选列表（排除管理员）
 const risks = ref([])
 const todos = ref([])
 const aiAnalyses = ref([])
 
 // 对话框状态
 const showStakeholderDialog = ref(false)
+const editingStakeholderId = ref(null)
 const showRiskDialog = ref(false)
 const showTodoDialog = ref(false)
 const showAiDetailDialog = ref(false)
@@ -665,6 +694,15 @@ async function loadProject() {
   try {
     const result = await window.api.projects.getById({ id: projectId.value })
     project.value = result
+
+    // 加载项目负责人候选列表（排除管理员）
+    try {
+      const userResult = await window.api.auth.getUserList({})
+      const allUsers = userResult?.list || []
+      pmUserList.value = allUsers.filter(u => u.role !== 'admin')
+    } catch (e) {
+      pmUserList.value = []
+    }
   } catch (error) {
     console.error('获取项目详情失败:', error)
     ElMessage.error(error.message || '获取项目详情失败')
@@ -761,10 +799,12 @@ function startInlineEdit() {
     type: project.value.type,
     description: project.value.description,
     client: project.value.client,
+    manager_id: project.value.manager_id || '',
     priority: project.value.priority || 'medium',
     start_date: project.value.start_date,
     end_date: project.value.end_date,
-    budget: project.value.budget || 0
+    budget: project.value.budget || 0,
+    team_members: Array.isArray(project.value.team_members) ? project.value.team_members : []
   })
   isEditing.value = true
 }
@@ -853,6 +893,34 @@ async function handleUploadDocument() {
   }
 }
 
+async function handleOpenDocument(row) {
+  try {
+    if (!row.file_path) {
+      ElMessage.warning('文件路径不存在')
+      return
+    }
+    await window.api.dialog.openPath({ filePath: row.file_path })
+  } catch (error) {
+    console.error('打开文档失败:', error)
+    ElMessage.error('打开文档失败，文件可能已被移动或删除')
+  }
+}
+
+function formatFileSize(size) {
+  if (!size || size === 0) return '-'
+  if (size < 1024) return size + ' B'
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB'
+  if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(1) + ' MB'
+  return (size / (1024 * 1024 * 1024)).toFixed(1) + ' GB'
+}
+
+function formatFileType(fileType, fileName) {
+  if (fileType) return fileType
+  if (!fileName) return '未知'
+  const ext = fileName.split('.').pop()?.toUpperCase() || '未知'
+  return ext
+}
+
 async function handleDeleteDocument(row) {
   try {
     await window.api.documents.delete({ id: row.id })
@@ -865,23 +933,46 @@ async function handleDeleteDocument(row) {
 }
 
 // 干系人操作
-async function handleCreateStakeholder() {
+function handleEditStakeholder(row) {
+  editingStakeholderId.value = row.id
+  stakeholderForm.name = row.name || ''
+  stakeholderForm.role = row.role || 'other'
+  stakeholderForm.organization = row.organization || ''
+  stakeholderForm.email = row.email || ''
+  stakeholderForm.influence = row.influence || 'medium'
+  stakeholderForm.interest = row.interest || 'medium'
+  showStakeholderDialog.value = true
+}
+
+async function handleSaveStakeholder() {
   const valid = await stakeholderFormRef.value.validate().catch(() => false)
   if (!valid) return
 
   submitting.value = true
   try {
-    await window.api.stakeholders.create({
-      project_id: projectId.value,
-      ...JSON.parse(JSON.stringify(stakeholderForm))
-    })
-    ElMessage.success('干系人添加成功')
+    const formData = JSON.parse(JSON.stringify(stakeholderForm))
+    if (editingStakeholderId.value) {
+      // 编辑模式
+      await window.api.stakeholders.update({
+        id: editingStakeholderId.value,
+        ...formData
+      })
+      ElMessage.success('干系人更新成功')
+    } else {
+      // 新增模式
+      await window.api.stakeholders.create({
+        project_id: projectId.value,
+        ...formData
+      })
+      ElMessage.success('干系人添加成功')
+    }
     showStakeholderDialog.value = false
     stakeholderFormRef.value.resetFields()
+    editingStakeholderId.value = null
     await loadStakeholders()
   } catch (error) {
-    console.error('添加干系人失败:', error)
-    ElMessage.error('添加干系人失败')
+    console.error('保存干系人失败:', error)
+    ElMessage.error(editingStakeholderId.value ? '更新干系人失败' : '添加干系人失败')
   } finally {
     submitting.value = false
   }

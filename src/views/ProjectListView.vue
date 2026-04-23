@@ -26,7 +26,7 @@
         >
           <el-option label="全部" value="" />
           <el-option label="规划中" value="planning" />
-          <el-option label="执行中" value="in_progress" />
+          <el-option label="执行中" value="executing" />
           <el-option label="监控中" value="monitoring" />
           <el-option label="已完成" value="completed" />
           <el-option label="已归档" value="archived" />
@@ -179,6 +179,11 @@
             style="width: 100%"
           />
         </el-form-item>
+        <el-form-item label="团队成员">
+          <el-select v-model="createForm.team_members" multiple placeholder="选择团队成员" style="width: 100%">
+            <el-option v-for="user in nonAdminUsers" :key="user.id" :label="user.display_name || user.username" :value="user.id" />
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showCreateDialog = false">取消</el-button>
@@ -200,6 +205,7 @@ const router = useRouter()
 
 // 列表数据
 const projects = ref([])
+const nonAdminUsers = ref([])
 const loading = ref(false)
 
 // 筛选条件
@@ -220,7 +226,8 @@ const createForm = reactive({
   priority: 'medium',
   start_date: '',
   end_date: '',
-  budget: 0
+  budget: 0,
+  team_members: []
 })
 
 const createRules = {
@@ -304,6 +311,15 @@ async function loadProjects() {
   }
 }
 
+async function loadNonAdminUsers() {
+  try {
+    const result = await window.api.auth.getUserList({})
+    nonAdminUsers.value = (result?.list || []).filter(u => u.role !== 'admin')
+  } catch (e) {
+    nonAdminUsers.value = []
+  }
+}
+
 async function handleCreate() {
   const valid = await createFormRef.value.validate().catch(() => false)
   if (!valid) return
@@ -329,6 +345,7 @@ async function handleCreate() {
 
 onMounted(() => {
   loadProjects()
+  loadNonAdminUsers()
 })
 </script>
 
