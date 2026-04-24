@@ -9,7 +9,9 @@
     "build": "vite build",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build": "vite build && electron-builder",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "server": "node server.mjs",
+    "server:dev": "concurrently \"vite --host\" \"node server.mjs\""
   },
   "dependencies": {
     "vue": "^3.4.31",

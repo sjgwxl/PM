@@ -1,22 +1,35 @@
 appId: com.pm-assistant.app
 productName: 项目管理助手
+copyright: Copyright © 2024
 directories:
   output: release
 files:
-  - dist/**/*
   - electron/**/*
+  - server.mjs
+  - package.json
+extraResources:
+  - from: dist/
+    to: dist/
+  - from: node_modules/sql.js/dist/sql-wasm.wasm
+    to: sql-wasm.wasm
 win:
   target:
     - target: nsis
       arch: [x64]
-mac:
-  target:
-    - target: dmg
-      arch: [x64]
+  icon: public/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 项目管理助手
+  artifactName: ${productName}-${version}-setup.${ext}
 linux:
   target:
     - target: AppImage
       arch: [x64]
-nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
+  icon: public/icon.png
+mac:
+  target:
+    - target: dmg
+      arch: [x64]

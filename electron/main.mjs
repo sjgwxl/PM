@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
+import { createHttpServer } from '../server.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,7 +43,9 @@ function createWindow() {
     mainWindow.loadURL('http://localhost:5173');
     // mainWindow.webContents.openDevTools(); // 需要调试时取消注释
   } else {
-    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+    // 打包后 dist/ 在 resources/dist/（extraResources 复制）
+    const distPath = path.join(process.resourcesPath, 'dist', 'index.html');
+    mainWindow.loadFile(distPath);
   }
 
   mainWindow.on('closed', () => {
@@ -83,6 +86,15 @@ app.whenReady().then(async () => {
   registerDialogHandlers();
 
   createWindow();
+
+  // 启动局域网 HTTP 服务器（让其他设备通过浏览器访问）
+  try {
+    const httpPort = parseInt(process.env.PORT, 10) || 3000;
+    await createHttpServer(app, db, aiService, httpPort);
+  } catch (err) {
+    console.error('[Electron] HTTP 服务器启动失败:', err.message);
+    // HTTP 服务器启动失败不影响桌面应用使用
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -1532,7 +1544,7 @@ function registerRiskHandlers() {
   // 创建风险
   ipcMain.handle('risks:create', wrapHandler(async (_event, data) => {
     const projectId = data?.projectId || data?.project_id;
-    const { title, category, description, probability, impact, owner, triggerConditions, mitigationPlan, dueDate } = data;
+    const { title, category, description, probability, impact, ownerId, triggerConditions, mitigationPlan, dueDate } = data;
 
     if (!projectId || !title) {
       throw new Error('项目ID和风险标题不能为空');
@@ -1556,7 +1568,7 @@ function registerRiskHandlers() {
       impact: impactMap[Number(impact)] || 'moderate',
       trigger: triggerConditions || null,
       response_plan: mitigationPlan || null,
-      owner_id: null,
+      owner_id: ownerId || null,
       due_date: dueDate || null,
       status: 'identified',
     });
@@ -1623,7 +1635,12 @@ function registerRiskHandlers() {
     const limit = Math.max(1, Math.min(100, parseInt(data._limit, 10) || 20));
     const offset = (page - 1) * limit;
 
-    const list = dbAll(db, `SELECT * FROM risks ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+    const list = dbAll(db, `
+      SELECT r.*, u.display_name as owner_name, u.username as owner_username
+      FROM risks r
+      LEFT JOIN users u ON r.owner_id = u.id
+      ${whereClause} ORDER BY r.created_at DESC LIMIT ? OFFSET ?
+    `, [...params, limit, offset]);
 
     return { list, total, page, limit, totalPages: Math.ceil(total / limit) };
   }));

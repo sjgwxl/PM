@@ -14,8 +14,21 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// sql.js WASM 文件路径
-const WASM_PATH = path.join(__dirname, '..', 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm');
+// sql.js WASM 文件路径（兼容开发环境和打包后环境）
+const WASM_PATH = (() => {
+  // 开发环境：从 node_modules 加载
+  const devPath = path.join(__dirname, '..', 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm');
+  if (fs.existsSync(devPath)) return devPath;
+
+  // Electron 打包后：从 extraResources 复制到 resources 目录
+  if (process.resourcesPath) {
+    const packedPath = path.join(process.resourcesPath, 'sql-wasm.wasm');
+    if (fs.existsSync(packedPath)) return packedPath;
+  }
+
+  // 最终回退
+  return devPath;
+})();
 
 // ============================================================
 // 表结构定义 (DDL)

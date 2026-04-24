@@ -249,7 +249,11 @@
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column prop="owner" label="负责人" width="120" />
+            <el-table-column label="负责人" width="120">
+              <template #default="{ row }">
+                {{ row.owner_name || row.owner_username || row.owner || '-' }}
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
                 <el-button type="danger" text size="small" @click="handleDeleteRisk(row)">删除</el-button>
@@ -460,8 +464,10 @@
         </el-form-item>
         <el-form-item label="类别" prop="category">
           <el-select v-model="riskForm.category" placeholder="请选择类别" style="width: 100%">
-            <el-option label="技术风险" value="technical" />
-            <el-option label="管理风险" value="management" />
+            <el-option label="进度风险" value="schedule" />
+            <el-option label="成本风险" value="cost" />
+            <el-option label="质量风险" value="quality" />
+            <el-option label="范围风险" value="scope" />
             <el-option label="资源风险" value="resource" />
             <el-option label="外部风险" value="external" />
             <el-option label="其他" value="other" />
@@ -476,8 +482,10 @@
         <el-form-item label="影响" prop="impact">
           <el-rate v-model="riskForm.impact" :max="5" show-text :texts="['极低', '低', '中', '高', '极高']" />
         </el-form-item>
-        <el-form-item label="负责人" prop="owner">
-          <el-input v-model="riskForm.owner" placeholder="请输入负责人" />
+        <el-form-item label="负责人" prop="owner_id">
+          <el-select v-model="riskForm.owner_id" placeholder="请选择负责人" clearable style="width: 100%">
+            <el-option v-for="user in pmUserList" :key="user.id" :label="user.display_name || user.username" :value="user.id" />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -637,7 +645,7 @@ const riskForm = reactive({
   description: '',
   probability: 3,
   impact: 3,
-  owner: ''
+  owner_id: ''
 })
 const riskRules = {
   title: [{ required: true, message: '请输入风险标题', trigger: 'blur' }]

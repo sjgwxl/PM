@@ -6,6 +6,12 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
+import { getApi } from './api/http.js'
+
+// 初始化 API 适配器：在浏览器模式下注入 window.api，使所有 Vue 组件无需修改即可工作
+if (!window.api) {
+  window.api = getApi();
+}
 
 const app = createApp(App)
 const pinia = createPinia()
